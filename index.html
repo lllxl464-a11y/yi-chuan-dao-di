@@ -610,32 +610,46 @@ function compose(rate=24000){
   }
   return wave;
 }
-let musicOn=record.music??(record.sound!==false),loop,started=false,samples;
+// 背景音乐的开关独立于操作音效。浏览器暂缓播放时，开关仍反映用户的选择。
+let musicOn=record.music!==false,loop,samples;
 function musicIcon(){
- const btn=$('music');btn.classList.toggle('on',musicOn&&started);btn.classList.toggle('off',!musicOn);
- btn.title=musicOn&&started?'关闭背景音乐':'开启背景音乐';btn.setAttribute('aria-label',btn.title);btn.setAttribute('aria-pressed',String(musicOn&&started));
+ const btn=$('music');
+ btn.classList.toggle('on',musicOn);
+ btn.classList.toggle('off',!musicOn);
+ btn.title=musicOn?'关闭背景音乐':'开启背景音乐';
+ btn.setAttribute('aria-label',btn.title);
+ btn.setAttribute('aria-pressed',String(musicOn));
 }
 function musicSync(){
- musicIcon();
- if(!window.AudioContext||!started)return;
+ if(!musicOn||document.hidden){
+   if(loop){loop.stop();loop.disconnect();loop=null}
+   return;
+ }
+ if(!window.AudioContext)return;
  try{
-   if(loop&&(!musicOn||document.hidden)){loop.stop();loop.disconnect();loop=null}
-   if(!musicOn||document.hidden||loop)return;
-   audio??=new AudioContext();audio.resume().catch(()=>{});
-   samples??=compose();const buffer=audio.createBuffer(1,samples.length,24000);
+   if(!audio||audio.state==='closed'){audio=new AudioContext();loop=null}
+   if(audio.state!=='running')audio.resume().catch(()=>{});
+   if(loop)return;
+   samples??=compose();
+   const buffer=audio.createBuffer(1,samples.length,24000);
    buffer.copyToChannel(samples,0);
-   loop=audio.createBufferSource();loop.buffer=buffer;loop.loop=true;
-   const gain=audio.createGain();gain.gain.value=.38;
-   loop.connect(gain).connect(audio.destination);loop.start();
- }catch{musicOn=false;musicIcon()}
+   const source=audio.createBufferSource(),gain=audio.createGain();
+   source.buffer=buffer;source.loop=true;gain.gain.value=.38;
+   source.connect(gain).connect(audio.destination);source.start();
+   loop=source;
+ }catch(error){console.warn('背景音乐等待下次操作重试',error)}
 }
-document.addEventListener('click',e=>{
- if(e.target.closest('#music'))return;
- if(!started&&!e.target.closest('#audio')){started=true;musicSync()}
- if(audio?.state==='suspended'&&musicOn)audio.resume().catch(()=>{});
-},true);
-$('music').onclick=()=>{record.music=musicOn=!started||!musicOn;started=true;save();musicSync()};
+// 手机浏览器阻止有声自动播放时，在第一次正常游戏操作里恢复，不需要专门点音符。
+function unlockMusic(e){
+ if(!musicOn||e.target.closest?.('#music')||(loop&&audio?.state==='running'))return;
+ musicSync();
+}
+for(const event of ['touchend','pointerup','click','keydown']){
+ document.addEventListener(event,unlockMusic,{capture:true,passive:true});
+}
+$('music').onclick=()=>{record.music=musicOn=!musicOn;save();musicIcon();musicSync()};
 document.addEventListener('visibilitychange',musicSync);
+window.addEventListener('pageshow',musicSync);
 musicIcon();
 function audioIcon(){
   $('audio').querySelector('use').setAttribute('href',soundOn?'#sound':'#mute');
