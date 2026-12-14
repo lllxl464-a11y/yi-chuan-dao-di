@@ -1,0 +1,4 @@
+.test/
+node_modules/
+.DS_Store
+/玩法分析.md
